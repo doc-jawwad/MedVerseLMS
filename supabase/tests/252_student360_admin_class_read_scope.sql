@@ -1,6 +1,9 @@
 -- Run against a candidate schema; every fixture and assertion rolls back.
 begin;
 select plan(36);
+-- Fixture-only direct status setup (rolled back with this file); the 307e5ea
+-- lifecycle guards reject direct published inserts. See 000_helpers.
+select test_helpers.allow_direct_test_status();
 create temp table scope_fixture(k text primary key, id uuid not null default gen_random_uuid());
 insert into scope_fixture(k) values ('same'),('cross'),('no_class'),('limited'),('main');
 insert into public.profiles(id,full_name,email,role,is_main_admin,account_status)

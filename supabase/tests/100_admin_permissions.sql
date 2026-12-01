@@ -296,6 +296,11 @@ select is(
 select test_helpers.make_limited_admin('Perm Profile', array['manage_students']) as id
   into temp t_editor;
 grant select on t_editor to authenticated;
+-- Class-scoped profile reads (PR19/PR37): give the editor the fixture's classes (the
+-- student was promoted to Year 2 above) so the assertion exercises the account_status
+-- guard instead of RLS row filtering.
+select test_helpers.as_user((select id from t_main));
+select public.set_admin_year_assignments((select id from t_editor), array[(select year_id from curriculum), (select id from public.years where year_number = 2)]);
 select test_helpers.as_user((select id from t_editor));
 select throws_ok(
   format(
