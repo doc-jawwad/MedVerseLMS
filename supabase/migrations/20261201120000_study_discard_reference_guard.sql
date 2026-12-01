@@ -15,12 +15,20 @@
 --     attached by a concurrent writer after the check, and `authenticated`
 --     holds table-level INSERT/UPDATE on ospe_stations, so key immutability
 --     across all writers is not provable. This is NOT a deletion guarantee.
---   * The permission check stays first, so unauthorized callers learn nothing
---     about references. A caller authorized for a *known* key can still tell
---     "referenced" from "unreferenced" by success vs. denial (a reference
---     existence signal for that key only). No new disclosure is added: no
---     key, URL, row or table is returned, and the error text is the generic
---     one already used for denials.
+--   * Permission and ownership checks stay first, so callers learn nothing
+--     about references of keys they may not discard.
+--   * Reference-oracle containment (R2 review 7309850521): the reference
+--     check is global (security definer), so success-vs-denial would reveal
+--     whether ANY class references a key. Only a main admin (who can read all
+--     classes) may therefore probe arbitrary keys. Every other caller
+--     (manage_materials or edit_questions) is fail-closed to keys under its
+--     own allocate_study_object_key prefix (study-content/<tenant>/<uid>/),
+--     i.e. keys it allocated itself, which is the only existing cleanup
+--     contract. Any other key is denied with the same permission error
+--     whether or not it is referenced. Own-prefix keys can only be attached
+--     to rows the caller can write, and those writes are year-isolated by
+--     RLS, so a referenced own key never reveals another class's data.
+--     Keys that no longer qualify are retained, never deleted.
 --   * r2_object_still_referenced (last defined in 20261024120000) covers
 --     materials r2/cover, OSPE, pearls, one-liners, avatars and payment
 --     screenshots. Any future key column must extend that helper first.
@@ -44,19 +52,22 @@ begin
     raise exception 'study_object_denied';
   end if;
 
-  if public.has_permission('manage_materials') then
-    v_allowed := true;
-  elsif v_uid is not null
-     and public.has_permission('edit_questions') then
-    -- Orphan cleanup after failed MCQ Bank upload: own uid segment only.
+  if v_uid is not null then
     v_prefix := format(
       'study-content/%s/%s/',
       public.default_tenant()::text,
       v_uid::text
     );
-    if left(p_object_key, length(v_prefix)) = v_prefix then
-      v_allowed := true;
-    end if;
+  end if;
+
+  if public.is_main_admin() and public.has_permission('manage_materials') then
+    v_allowed := true;
+  elsif v_uid is not null
+     and (public.has_permission('manage_materials')
+          or public.has_permission('edit_questions'))
+     and left(p_object_key, length(v_prefix)) = v_prefix then
+    -- Own allocation only (orphan cleanup after a failed upload).
+    v_allowed := true;
   end if;
 
   if not v_allowed then

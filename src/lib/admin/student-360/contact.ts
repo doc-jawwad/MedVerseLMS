@@ -9,24 +9,49 @@ function asContact(value: unknown): string | null {
   return contact.length > 0 ? contact : null;
 }
 
+/** Thrown when permission/class access was lost during the privileged lookup. */
+export class StudentContactAccessLostError extends Error {
+  constructor() {
+    super("student_360_access_lost");
+    this.name = "StudentContactAccessLostError";
+  }
+}
+
 export async function resolveAdminStudentContact(args: {
   canReadBiodata: boolean;
   profileContact: unknown;
   loadAuthMetadata: () => Promise<unknown>;
+  /**
+   * Fresh (uncached) permission + class check, run AFTER the privileged lookup
+   * and before any value is returned. Anything other than `true` (including a
+   * rejection) fails closed with StudentContactAccessLostError.
+   */
+  recheckAccess?: () => Promise<boolean>;
 }): Promise<string | null> {
   // No privileged Auth lookup for analytics/payment-only viewers.
   if (!args.canReadBiodata) return null;
   const stored = asContact(args.profileContact);
   if (stored) return stored;
 
+  let contact: string | null = null;
   try {
     const metadata = await args.loadAuthMetadata();
-    if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
-      return null;
+    if (metadata && typeof metadata === "object" && !Array.isArray(metadata)) {
+      contact = asContact((metadata as Record<string, unknown>).contact_number);
     }
-    return asContact((metadata as Record<string, unknown>).contact_number);
   } catch {
     // A transient Auth failure must not take down the rest of Student 360.
-    return null;
+    contact = null;
   }
+
+  if (args.recheckAccess) {
+    let still = false;
+    try {
+      still = (await args.recheckAccess()) === true;
+    } catch {
+      still = false;
+    }
+    if (!still) throw new StudentContactAccessLostError();
+  }
+  return contact;
 }

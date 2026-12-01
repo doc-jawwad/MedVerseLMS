@@ -2,17 +2,18 @@
 -- soft-deleted row still references. Defence in depth, not an atomic
 -- deletion guarantee. Transaction-scoped fixtures; rolled back.
 begin;
-select plan(26);
+select plan(37);
 
 select test_helpers.as_runner();
 select * into temp curriculum from test_helpers.make_curriculum();
 select test_helpers.make_admin('D3 Main') as id into temp t_main;
 select test_helpers.make_limited_admin('D3 Mats', array['manage_materials']) as id into temp t_mats;
+select test_helpers.make_limited_admin('D3 Revoked', array['manage_materials']) as id into temp t_revoked;
 select test_helpers.make_limited_admin('D3 EditQ', array['edit_questions']) as id into temp t_editq;
 select test_helpers.make_limited_admin('D3 Zero', '{}') as id into temp t_zero;
 select test_helpers.make_student((select year_id from curriculum), 'D3 Student') as id into temp t_student;
 select public.default_tenant()::text as tenant into temp t_tenant;
-grant select on curriculum, t_main, t_mats, t_editq, t_zero, t_student, t_tenant to anon, authenticated;
+grant select on curriculum, t_revoked, t_main, t_mats, t_editq, t_zero, t_student, t_tenant to anon, authenticated;
 
 insert into public.material_folders (id, year_id, name, entitlement)
 values ('d3d3d3d3-0000-4000-8000-000000000001'::uuid, (select year_id from curriculum), 'D3 folder', 'free');
@@ -36,10 +37,10 @@ select set_config('medverse.subscription_application_rpc', '1', true);
 insert into public.subscription_applications (student_id, amount, year_id, screenshot_object_key)
 values ((select id from t_student), 100, (select year_id from curriculum), 'payment-proofs/d3/payment-screenshot-key');
 
--- 1) authorized, unreferenced key still returns the key
-select test_helpers.as_user((select id from t_mats));
+-- 1) Main Admin (reads every class) may still discard an arbitrary unreferenced key
+select test_helpers.as_user((select id from t_main));
 select is(public.authorize_study_object_discard('study-content/d3/fresh-unreferenced'),
-  'study-content/d3/fresh-unreferenced', 'manage_materials may discard an unreferenced key');
+  'study-content/d3/fresh-unreferenced', 'main admin may discard an unreferenced key');
 
 -- 2-4) permission-first: unauthorized callers get the same error whether or not the key is referenced
 select test_helpers.as_anon();
@@ -52,7 +53,7 @@ select throws_ok($$select public.authorize_study_object_discard('study-content/d
   'permission_denied', 'admin without permission gets the identical error for a referenced key (no reference oracle)');
 
 -- 5-6) shape denials unchanged
-select test_helpers.as_user((select id from t_mats));
+select test_helpers.as_user((select id from t_main));
 select throws_ok($$select public.authorize_study_object_discard('not-study-content/x')$$,
   'study_object_denied', 'bad prefix denied');
 select throws_ok($$select public.authorize_study_object_discard(null)$$,
@@ -103,16 +104,66 @@ select lives_ok(format($f$insert into public.ospe_stations (title, answer, year_
 select test_helpers.as_runner();
 update public.ospe_stations set deleted_at = now(), purge_after = now() + interval '30 days'
   where r2_object_key = 'study-content/d3/shared-key';
-select test_helpers.as_user((select id from t_mats));
+select test_helpers.as_user((select id from t_main));
 select throws_ok($$select public.authorize_study_object_discard('study-content/d3/shared-key')$$,
   'study_object_denied', 'a soft-deleted row still protects its key');
 select test_helpers.as_runner();
 delete from public.ospe_stations where r2_object_key = 'study-content/d3/shared-key';
-select test_helpers.as_user((select id from t_mats));
+select test_helpers.as_user((select id from t_main));
 select is(public.authorize_study_object_discard('study-content/d3/shared-key'),
   'study-content/d3/shared-key', 'once no row references the key it may be discarded');
 
--- 21-26) attributes and grants unchanged
+-- 21-30) R2 review 7309850521: no cross-class reference oracle for limited admins.
+-- t_mats holds manage_materials but is assigned ONLY to a different class; the
+-- referenced keys above live in the curriculum class. Referenced and
+-- unreferenced foreign keys must give the identical error.
+select test_helpers.as_user((select id from t_main));
+select public.set_admin_year_assignments((select id from t_mats), array[(select id from public.years where year_number = 2)]);
+select test_helpers.as_user((select id from t_mats));
+select throws_ok($$select public.authorize_study_object_discard('study-content/d3/material-key')$$,
+  'permission_denied', 'limited admin: key referenced in an inaccessible class gives permission_denied');
+select throws_ok($$select public.authorize_study_object_discard('study-content/d3/never-used-key')$$,
+  'permission_denied', 'limited admin: unreferenced well-shaped foreign key gives the identical permission_denied');
+select throws_ok($$select public.authorize_study_object_discard('study-content/d3/ospe-deleted')$$,
+  'permission_denied', 'limited admin: soft-deleted foreign reference gives the identical permission_denied');
+select throws_ok($$select public.authorize_study_object_discard('study-content/d3/fresh-unreferenced')$$,
+  'permission_denied', 'limited admin with manage_materials can no longer discard arbitrary foreign keys');
+select is(public.authorize_study_object_discard(format('study-content/%s/%s/fresh-own', (select tenant from t_tenant), (select id from t_mats))),
+  format('study-content/%s/%s/fresh-own', (select tenant from t_tenant), (select id from t_mats)),
+  'limited admin may discard a permitted fresh key under its own allocation prefix');
+select test_helpers.as_user((select id from t_zero));
+select throws_ok(format($f$select public.authorize_study_object_discard(%L)$f$,
+  format('study-content/%s/%s/fresh-own', (select tenant from t_tenant), (select id from t_zero))),
+  'permission_denied', 'no permission: own-prefix key is still denied');
+
+-- Revocation: an admin who loses the permission loses discard authority on own keys.
+select test_helpers.as_runner();
+delete from public.admin_permissions where admin_id = (select id from t_revoked);
+select test_helpers.as_user((select id from t_revoked));
+select throws_ok(format($f$select public.authorize_study_object_discard(%L)$f$,
+  format('study-content/%s/%s/fresh-own', (select tenant from t_tenant), (select id from t_revoked))),
+  'permission_denied', 'revoked permission: own-prefix key is denied');
+
+-- Own key referenced by a row in-scope stays protected; another admin's prefix is not usable.
+select test_helpers.as_runner();
+insert into public.ospe_stations (id, title, answer, year_id, subject_id, status, r2_object_key, r2_content_type, r2_byte_size, created_by)
+values ('d3d3d3d3-0000-4000-8000-000000000005'::uuid, 'D3 ospe mats own', 'a', (select year_id from curriculum), (select subject_id from curriculum),
+        'draft', format('study-content/%s/%s/referenced', (select tenant from t_tenant), (select id from t_mats)),
+        'image/png', 10, (select id from t_main));
+select test_helpers.as_user((select id from t_mats));
+select throws_ok(format($f$select public.authorize_study_object_discard(%L)$f$,
+  format('study-content/%s/%s/referenced', (select tenant from t_tenant), (select id from t_mats))),
+  'study_object_denied', 'own-prefix key that is referenced stays protected');
+select throws_ok(format($f$select public.authorize_study_object_discard(%L)$f$,
+  format('study-content/%s/%s/fresh-own', (select tenant from t_tenant), (select id from t_editq))),
+  'permission_denied', 'another admin''s prefix cannot be discarded');
+select test_helpers.as_user((select id from t_main));
+select is(public.authorize_study_object_discard('study-content/d3/never-used-key'), 'study-content/d3/never-used-key',
+  'main admin unreferenced vs referenced remains distinguishable only to the main admin');
+select throws_ok($$select public.authorize_study_object_discard('study-content/d3/material-key')$$,
+  'study_object_denied', 'main admin: referenced key denied');
+
+-- attributes and grants unchanged
 select test_helpers.as_runner();
 select ok((select prosecdef from pg_proc where oid = 'public.authorize_study_object_discard(text)'::regprocedure), 'still security definer');
 select is((select provolatile::text from pg_proc where oid = 'public.authorize_study_object_discard(text)'::regprocedure), 's', 'still stable');

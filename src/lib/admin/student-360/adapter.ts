@@ -2,7 +2,10 @@ import "server-only";
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { resolveAdminStudentContact } from "@/lib/admin/student-360/contact";
+import {
+  resolveAdminStudentContact,
+  StudentContactAccessLostError,
+} from "@/lib/admin/student-360/contact";
 import { getAdminPermissionSet } from "@/lib/admin/admin-nav";
 import {
   student360SectionsForPermissions,
@@ -293,15 +296,33 @@ export function createAdminStudentDetailAdapter(
       // Signup contact lives in Auth metadata. The service-role lookup runs
       // only for view_students holders (canReadBiodata), server-side, and
       // returns just the contact field.
-      biodata.contact_number = await resolveAdminStudentContact({
-        canReadBiodata: canBiodata,
-        profileContact: null,
-        loadAuthMetadata: async () => {
-          const { data, error } = await createAdminClient().auth.admin.getUserById(studentId);
-          if (error) throw error;
-          return data.user?.user_metadata ?? null;
-        },
-      });
+      try {
+        biodata.contact_number = await resolveAdminStudentContact({
+          canReadBiodata: canBiodata,
+          profileContact: null,
+          loadAuthMetadata: async () => {
+            const { data, error } = await createAdminClient().auth.admin.getUserById(studentId);
+            if (error) throw error;
+            return data.user?.user_metadata ?? null;
+          },
+          // Fresh checks (not the request-cached permission set): the admin
+          // must still hold view_students and still read this student's class.
+          recheckAccess: async () => {
+            const [perm, scopeNow] = await Promise.all([
+              sb.rpc("has_permission", { p_code: "view_students" }),
+              sb.rpc("admin_can_read_student_class", { p_student_id: studentId }),
+            ]);
+            return (
+              !perm.error && perm.data === true && student360ScopeAllowed(scopeNow)
+            );
+          },
+        });
+      } catch (err) {
+        if (err instanceof StudentContactAccessLostError) {
+          return { ok: false, error: "year_scope_denied" };
+        }
+        throw err;
+      }
 
       const public_identity = toLeaderboardSafeIdentity({
         id: studentId,

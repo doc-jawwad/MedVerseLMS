@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { resolveAdminStudentContact } from "../../src/lib/admin/student-360/contact.ts";
+import {
+  resolveAdminStudentContact,
+  StudentContactAccessLostError,
+} from "../../src/lib/admin/student-360/contact.ts";
 
 describe("Admin Student 360 contact resolution", () => {
   it("does not access Auth metadata or return contact without biodata permission", async () => {
@@ -58,5 +61,83 @@ describe("Admin Student 360 contact resolution", () => {
       loadAuthMetadata: async () => { throw new Error("temporary Auth outage"); },
     });
     assert.equal(contact, null);
+  });
+});
+
+describe("Admin Student 360 contact: revocation during privileged lookup", () => {
+  it("fails closed and returns no contact when access is lost mid-lookup", async () => {
+    await assert.rejects(
+      resolveAdminStudentContact({
+        canReadBiodata: true,
+        profileContact: null,
+        loadAuthMetadata: async () => ({ contact_number: "+923001234567" }),
+        recheckAccess: async () => false,
+      }),
+      (e: unknown) => e instanceof StudentContactAccessLostError
+    );
+  });
+
+  it("fails closed when the recheck itself errors", async () => {
+    await assert.rejects(
+      resolveAdminStudentContact({
+        canReadBiodata: true,
+        profileContact: null,
+        loadAuthMetadata: async () => ({ contact_number: "+923001234567" }),
+        recheckAccess: async () => {
+          throw new Error("rpc down");
+        },
+      }),
+      (e: unknown) => e instanceof StudentContactAccessLostError
+    );
+  });
+
+  it("fails closed even when the Auth lookup throws and access was lost", async () => {
+    await assert.rejects(
+      resolveAdminStudentContact({
+        canReadBiodata: true,
+        profileContact: null,
+        loadAuthMetadata: async () => {
+          throw new Error("auth down");
+        },
+        recheckAccess: async () => false,
+      }),
+      (e: unknown) => e instanceof StudentContactAccessLostError
+    );
+  });
+
+  it("positive: returns the contact when access still holds after the lookup", async () => {
+    let order = "";
+    const contact = await resolveAdminStudentContact({
+      canReadBiodata: true,
+      profileContact: null,
+      loadAuthMetadata: async () => {
+        order += "load,";
+        return { contact_number: " +923001234567 " };
+      },
+      recheckAccess: async () => {
+        order += "recheck";
+        return true;
+      },
+    });
+    assert.equal(contact, "+923001234567");
+    assert.equal(order, "load,recheck");
+  });
+
+  it("no privileged lookup or recheck without biodata permission", async () => {
+    let touched = false;
+    const contact = await resolveAdminStudentContact({
+      canReadBiodata: false,
+      profileContact: null,
+      loadAuthMetadata: async () => {
+        touched = true;
+        return {};
+      },
+      recheckAccess: async () => {
+        touched = true;
+        return true;
+      },
+    });
+    assert.equal(contact, null);
+    assert.equal(touched, false);
   });
 });
