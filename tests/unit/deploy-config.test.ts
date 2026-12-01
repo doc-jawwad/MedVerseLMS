@@ -165,6 +165,11 @@ describe("supabase clients do not use sb_* as PostgREST Bearer", () => {
         ok: false, status: 503, error: "cron_secret_unconfigured",
       });
     }
+    const helper = read("src/lib/cron/assert-cron-auth.ts");
+    assert.match(helper, /cron_secret_unconfigured/);
+    // Helper normalises the secret into `configured`; empty => 503.
+    assert.match(helper, /!configured/);
+    assert.match(helper, /status:\s*503/);
   });
 
   it("R2 probe does not log secret charset or length metadata", () => {
