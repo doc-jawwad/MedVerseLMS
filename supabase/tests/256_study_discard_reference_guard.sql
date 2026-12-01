@@ -2,7 +2,7 @@
 -- soft-deleted row still references. Defence in depth, not an atomic
 -- deletion guarantee. Transaction-scoped fixtures; rolled back.
 begin;
-select plan(37);
+select plan(40);
 
 select test_helpers.as_runner();
 select * into temp curriculum from test_helpers.make_curriculum();
@@ -80,18 +80,18 @@ select test_helpers.as_runner();
 select ok(public.r2_object_still_referenced('payment-proofs/d3/payment-screenshot-key'),
   'payment screenshot key is covered by the reference helper');
 
--- 15-17) edit_questions own-prefix cleanup keeps working; reference and prefix rules still apply
+-- 15-17) edit_questions cleanup retains all keys, including own-prefix keys
 insert into public.ospe_stations (id, title, answer, year_id, subject_id, status, r2_object_key, r2_content_type, r2_byte_size, created_by)
 values ('d3d3d3d3-0000-4000-8000-000000000004'::uuid, 'D3 ospe own', 'a', (select year_id from curriculum), (select subject_id from curriculum),
         'draft', format('study-content/%s/%s/referenced', (select tenant from t_tenant), (select id from t_editq)),
         'image/png', 10, (select id from t_main));
 select test_helpers.as_user((select id from t_editq));
-select is(public.authorize_study_object_discard(format('study-content/%s/%s/fresh', (select tenant from t_tenant), (select id from t_editq))),
-  format('study-content/%s/%s/fresh', (select tenant from t_tenant), (select id from t_editq)),
-  'edit_questions may discard an unreferenced key under its own prefix');
+select throws_ok(format($f$select public.authorize_study_object_discard(%L)$f$,
+  format('study-content/%s/%s/fresh', (select tenant from t_tenant), (select id from t_editq))),
+  'permission_denied', 'edit_questions fresh own-prefix key is retained');
 select throws_ok(format($f$select public.authorize_study_object_discard(%L)$f$,
   format('study-content/%s/%s/referenced', (select tenant from t_tenant), (select id from t_editq))),
-  'study_object_denied', 'edit_questions own-prefix key that is referenced is protected');
+  'permission_denied', 'edit_questions referenced own-prefix key is denied identically');
 select throws_ok($$select public.authorize_study_object_discard('study-content/d3/fresh-unreferenced')$$,
   'permission_denied', 'edit_questions outside its own prefix is still denied');
 
@@ -113,7 +113,7 @@ select test_helpers.as_user((select id from t_main));
 select is(public.authorize_study_object_discard('study-content/d3/shared-key'),
   'study-content/d3/shared-key', 'once no row references the key it may be discarded');
 
--- 21-30) R2 review 7309850521: no cross-class reference oracle for limited admins.
+-- Limited-admin foreign and own-prefix keys must be denied before reference lookup.
 -- t_mats holds manage_materials but is assigned ONLY to a different class; the
 -- referenced keys above live in the curriculum class. Referenced and
 -- unreferenced foreign keys must give the identical error.
@@ -128,9 +128,9 @@ select throws_ok($$select public.authorize_study_object_discard('study-content/d
   'permission_denied', 'limited admin: soft-deleted foreign reference gives the identical permission_denied');
 select throws_ok($$select public.authorize_study_object_discard('study-content/d3/fresh-unreferenced')$$,
   'permission_denied', 'limited admin with manage_materials can no longer discard arbitrary foreign keys');
-select is(public.authorize_study_object_discard(format('study-content/%s/%s/fresh-own', (select tenant from t_tenant), (select id from t_mats))),
-  format('study-content/%s/%s/fresh-own', (select tenant from t_tenant), (select id from t_mats)),
-  'limited admin may discard a permitted fresh key under its own allocation prefix');
+select throws_ok(format($f$select public.authorize_study_object_discard(%L)$f$,
+  format('study-content/%s/%s/fresh-own', (select tenant from t_tenant), (select id from t_mats))),
+  'permission_denied', 'limited admin fresh own-prefix key is retained');
 select test_helpers.as_user((select id from t_zero));
 select throws_ok(format($f$select public.authorize_study_object_discard(%L)$f$,
   format('study-content/%s/%s/fresh-own', (select tenant from t_tenant), (select id from t_zero))),
@@ -144,7 +144,7 @@ select throws_ok(format($f$select public.authorize_study_object_discard(%L)$f$,
   format('study-content/%s/%s/fresh-own', (select tenant from t_tenant), (select id from t_revoked))),
   'permission_denied', 'revoked permission: own-prefix key is denied');
 
--- Own key referenced by a row in-scope stays protected; another admin's prefix is not usable.
+-- Own-prefix key referenced by a Year 1 row is outside the Year 2 admin's scope.
 select test_helpers.as_runner();
 insert into public.ospe_stations (id, title, answer, year_id, subject_id, status, r2_object_key, r2_content_type, r2_byte_size, created_by)
 values ('d3d3d3d3-0000-4000-8000-000000000005'::uuid, 'D3 ospe mats own', 'a', (select year_id from curriculum), (select subject_id from curriculum),
@@ -153,10 +153,25 @@ values ('d3d3d3d3-0000-4000-8000-000000000005'::uuid, 'D3 ospe mats own', 'a', (
 select test_helpers.as_user((select id from t_mats));
 select throws_ok(format($f$select public.authorize_study_object_discard(%L)$f$,
   format('study-content/%s/%s/referenced', (select tenant from t_tenant), (select id from t_mats))),
-  'study_object_denied', 'own-prefix key that is referenced stays protected');
+  'permission_denied', 'cross-class referenced own-prefix key is denied identically to fresh own key');
 select throws_ok(format($f$select public.authorize_study_object_discard(%L)$f$,
   format('study-content/%s/%s/fresh-own', (select tenant from t_tenant), (select id from t_editq))),
   'permission_denied', 'another admin''s prefix cannot be discarded');
+select ok(not public.admin_can_access_year((select year_id from curriculum)),
+  'limited admin cannot access the own-prefix reference class');
+select test_helpers.as_runner();
+update public.ospe_stations set deleted_at = now(), purge_after = now() + interval '30 days'
+where id = 'd3d3d3d3-0000-4000-8000-000000000005'::uuid;
+select test_helpers.as_user((select id from t_mats));
+select throws_ok(format($f$select public.authorize_study_object_discard(%L)$f$,
+  format('study-content/%s/%s/referenced', (select tenant from t_tenant), (select id from t_mats))),
+  'permission_denied', 'cross-class soft-deleted own-prefix reference is denied identically');
+select test_helpers.as_user((select id from t_main));
+select public.set_admin_year_assignments((select id from t_mats), array[(select year_id from curriculum)]);
+select test_helpers.as_user((select id from t_mats));
+select throws_ok(format($f$select public.authorize_study_object_discard(%L)$f$,
+  format('study-content/%s/%s/referenced', (select tenant from t_tenant), (select id from t_mats))),
+  'permission_denied', 'limited admin in-scope own-prefix reference also denied');
 select test_helpers.as_user((select id from t_main));
 select is(public.authorize_study_object_discard('study-content/d3/never-used-key'), 'study-content/d3/never-used-key',
   'main admin unreferenced vs referenced remains distinguishable only to the main admin');
