@@ -1,0 +1,269 @@
+[
+ [
+  "a1 update returning r2_object_key",
+  {
+   "status": 403,
+   "code": "42501",
+   "msg": "permission denied for table ospe_stations",
+   "data": null
+  }
+ ],
+ [
+  "a1b row mutated despite error?",
+  "V0 st"
+ ],
+ [
+  "a2 select r2_object_key",
+  {
+   "code": "42501"
+  }
+ ],
+ [
+  "a3 update returning id,updated_at",
+  {
+   "status": 200,
+   "err": null,
+   "data": {
+    "id": "6cba2e1d-ffe3-4b01-9378-dbaa5cdf6e72",
+    "updated_at": "2026-12-01T11:00:33.156337+00:00"
+   }
+  }
+ ],
+ [
+  "a4 filter on r2_object_key",
+  {
+   "code": "42501",
+   "msg": "permission denied for table ospe_stations"
+  }
+ ],
+ [
+  "b1 rpc updated_at string",
+  {
+   "tok": "2026-12-01T11:00:33.182514+00:00",
+   "type": "string"
+  }
+ ],
+ [
+  "b1b db microsecond text",
+  "2026-12-01T11:00:33.182514"
+ ],
+ [
+  "b2 CAS update with exact token",
+  {
+   "err": null,
+   "row": {
+    "id": "11a386c6-cb21-4628-ac73-ef958043dec3",
+    "updated_at": "2026-12-01T11:00:33.211586+00:00"
+   },
+   "changed": true
+  }
+ ],
+ [
+  "b3 rpc token after = returned token (preserved string)",
+  {
+   "same": true,
+   "tok2": "2026-12-01T11:00:33.211586+00:00"
+  }
+ ],
+ [
+  "b4 stale token",
+  {
+   "status": 200,
+   "err": null,
+   "data": null
+  }
+ ],
+ [
+  "b5 lossy Date(tok).toISOString() token (ms) matches?",
+  {
+   "lossy": "2026-12-01T11:00:33.182Z",
+   "matched": false
+  }
+ ],
+ [
+  "b6 token contains '+' or Z",
+  {
+   "plus": true,
+   "z": false
+  }
+ ],
+ [
+  "c1 raw PATCH zero rows",
+  {
+   "status": 200,
+   "body": "[]"
+  }
+ ],
+ [
+  "c2 raw PATCH zero rows object+json",
+  {
+   "status": 406,
+   "body": "{\"code\":\"PGRST116\",\"details\":\"The result contains 0 rows\",\"hint\":null,\"message\":\"Cannot coerce the result to a single JSON object\"}"
+  }
+ ],
+ [
+  "c3 supabase-js maybeSingle zero rows",
+  {
+   "status": 200,
+   "error": null,
+   "data": null
+  }
+ ],
+ [
+  "c4 supabase-js array zero rows",
+  {
+   "status": 200,
+   "error": null,
+   "data": []
+  }
+ ],
+ [
+  "c5 row untouched after zero-row",
+  "V0 st"
+ ],
+ [
+  "c6 status update nonexistent id (D4 shape)",
+  {
+   "status": 200,
+   "error": null,
+   "data": null
+  }
+ ],
+ [
+  "d1 rpc unassigned-class admin",
+  {
+   "code": "P0001",
+   "msg": "permission_denied"
+  }
+ ],
+ [
+  "d2 update by unassigned-class admin",
+  {
+   "status": 200,
+   "err": null,
+   "data": null
+  }
+ ],
+ [
+  "d3 rpc no manage_materials",
+  {
+   "code": "P0001",
+   "msg": "permission_denied"
+  }
+ ],
+ [
+  "d4 update no manage_materials",
+  {
+   "status": 200,
+   "err": null,
+   "data": null
+  }
+ ],
+ [
+  "d5 anon-role update",
+  {
+   "status": 401,
+   "err": "42501",
+   "data": null
+  }
+ ],
+ [
+  "d6 title unchanged by denied writers",
+  "V0 st"
+ ],
+ [
+  "d7 rpc on soft-deleted row",
+  {
+   "err": null,
+   "hasDeletedAt": false,
+   "keyKnown": true
+  }
+ ],
+ [
+  "d8 update soft-deleted WITHOUT deleted_at filter",
+  {
+   "status": 200,
+   "err": null,
+   "data": {
+    "id": "f8f27b74-5cec-4315-a2bb-25c2cad39cb7",
+    "updated_at": "2026-12-01T11:00:33.701423+00:00"
+   }
+  }
+ ],
+ [
+  "d9 update soft-deleted WITH .is(deleted_at,null)",
+  {
+   "status": 200,
+   "err": null,
+   "data": null
+  }
+ ],
+ [
+  "d10 status update soft-deleted WITH filter",
+  {
+   "err": null,
+   "data": null
+  }
+ ],
+ [
+  "d11 status update soft-deleted WITHOUT filter",
+  {
+   "err": null,
+   "data": {
+    "id": "1320e2f0-4ae2-446f-8d8c-1ed538c65948"
+   }
+  }
+ ],
+ [
+  "d12 active/deleted readback via granted cols",
+  {
+   "id": "f0e887ad-4d8e-4f45-87c0-4f66c530dd60",
+   "deleted_at": "2026-12-01T11:00:33.79+00:00",
+   "updated_at": "2026-12-01T11:00:33.812522+00:00"
+  }
+ ],
+ [
+  "d13 key replace via CAS + RPC readback",
+  {
+   "upd": true,
+   "err": null,
+   "keyMatches": true,
+   "tokenMatches": true
+  }
+ ],
+ [
+  "e1 locked-overlap sample",
+  {
+   "res": [
+    "win",
+    "null"
+   ],
+   "finalTitle": "A",
+   "finalKeyIsWinner": true
+  }
+ ],
+ [
+  "e2 locked-overlap summary",
+  {
+   "runs": 10,
+   "exactlyOneWinner": 10,
+   "loserNullRows": 10,
+   "other": 0
+  }
+ ],
+ [
+  "e3 free-running parallel",
+  {
+   "runs": 25,
+   "exactlyOneWinner": 25,
+   "notOne": 0
+  }
+ ],
+ [
+  "e4 metadata-only lost-update prevented",
+  {
+   "w1": true,
+   "w2": false
+  }
+ ]
+]

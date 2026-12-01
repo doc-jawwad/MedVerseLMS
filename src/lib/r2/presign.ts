@@ -219,6 +219,8 @@ export async function fetchR2ObjectStream(options: {
   key: string;
   rangeHeader?: string | null;
   config?: R2Config;
+  /** Optional caller-owned abort (timeouts / size caps). */
+  signal?: AbortSignal;
 }): Promise<Response | { error: string }> {
   const signed = presignR2Object({
     method: "GET",
@@ -231,7 +233,11 @@ export async function fetchR2ObjectStream(options: {
   if (options.rangeHeader) {
     headers.Range = options.rangeHeader;
   }
-  const res = await fetch(signed.url, { method: "GET", headers });
+  const res = await fetch(signed.url, {
+    method: "GET",
+    headers,
+    ...(options.signal ? { signal: options.signal } : {}),
+  });
   if (!res.ok && res.status !== 206) {
     return { error: `r2_download_failed:${res.status}` };
   }
