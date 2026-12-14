@@ -30,13 +30,12 @@ const adminLogin = (page: Page) => login(page, ADMIN_EMAIL, ADMIN_PASSWORD);
 
 async function ensureAdminClassYear1(page: Page) {
   await page.goto("/admin/tests");
-  if (await page.getByRole("heading", { name: "Select a class" }).isVisible()) {
+  const picker = page.getByRole("heading", { name: "Select a class" });
+  const create = page.getByTestId("admin-create-test-link");
+  await expect(picker.or(create)).toBeVisible({ timeout: 30_000 });
+  if (await picker.isVisible()) {
     await page.getByRole("button", { name: /1st Year/i }).click();
-    await page.waitForURL(/\/admin\/tests/);
-  } else if (!(await page.getByTestId("admin-class-selector").innerText()).match(/1st Year/i)) {
-    await page.getByTestId("admin-class-selector").click();
-    await page.getByRole("option", { name: /1st Year/i }).click();
-    await page.waitForURL(/year=/);
+    await expect(create).toBeVisible({ timeout: 30_000 });
   }
 }
 
@@ -47,6 +46,9 @@ async function pickSubject(page: Page, name: string | null) {
 }
 
 test.describe("Mock test visibility", () => {
+  // dev-server first-compile of admin routes can exceed the 5s default
+  test.beforeEach(() => { expect.configure({ timeout: 30_000 }); });
+
   test("E1+E2+E3 admin create defaults/round trip, then student sees all groups in order", async ({ page, context }) => {
     test.setTimeout(180_000);
     const pool = await provisionQuestionPoolFixture({ questionCount: 3 });
