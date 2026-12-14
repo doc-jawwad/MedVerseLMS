@@ -1268,3 +1268,89 @@ export async function provisionCompanionPublishedTest(opts: {
   }
   return { testId };
 }
+
+// ---------------------------------------------------------------------------
+// Mock-test visibility (#43) helpers — synthetic fixtures only.
+// ---------------------------------------------------------------------------
+
+/** Subject id by Block / Final-Year product key in a year (e.g. 1, "block-1"). */
+export async function subjectIdByProductKeyForE2e(
+  yearNumber: number,
+  productKey: string
+): Promise<string> {
+  const yearRes = await fetch(
+    `${REST}/rest/v1/years?year_number=eq.${yearNumber}&select=id`,
+    { headers: await svcHeaders() }
+  ).then((r) => r.json());
+  const rows = await fetch(
+    `${REST}/rest/v1/subjects?year_id=eq.${yearRes[0].id}&product_key=eq.${productKey}&select=id`,
+    { headers: await svcHeaders() }
+  ).then((r) => r.json());
+  if (!rows?.[0]?.id) throw new Error(`no subject for ${yearNumber}/${productKey}`);
+  return String(rows[0].id);
+}
+
+/** Draft MOCK test row (optionally scheduled / subject-bound). Publish with publishDraftTestViaRpc. */
+export async function createMockDraftForE2e(
+  fixture: QuestionPoolFixture,
+  opts: {
+    title: string;
+    subjectId?: string | null;
+    opensAt?: string | null;
+    closesAt?: string | null;
+  }
+): Promise<string> {
+  const res = await fetch(`${REST}/rest/v1/tests`, {
+    method: "POST",
+    headers: await svcHeaders({ Prefer: "return=representation" }),
+    body: JSON.stringify({
+      title: opts.title,
+      year_id: fixture.yearId,
+      subject_id: opts.subjectId ?? null,
+      status: "draft",
+      test_type: "mock",
+      opens_at: opts.opensAt ?? null,
+      closes_at: opts.closesAt ?? null,
+      duration_minutes: 30,
+      marks_per_question: 1,
+      negative_mark: 0,
+      min_questions: 1,
+    }),
+  }).then((r) => r.json());
+  const id = Array.isArray(res) ? res[0]?.id : null;
+  if (!id) throw new Error(`create mock draft failed: ${JSON.stringify(res)}`);
+  return String(id);
+}
+
+/** Live subscription (any plan) so the student passes the /mock-test SectionLock. */
+export async function grantLiveSubscriptionForE2e(
+  studentId: string
+): Promise<{ subscriptionId: string; cleanup: () => Promise<void> }> {
+  requireUuid(studentId, "studentId");
+  const planRes = await fetch(
+    `${REST}/rest/v1/subscription_plans?is_complimentary=eq.false&select=id&limit=1`,
+    { headers: await svcHeaders() }
+  ).then((r) => r.json());
+  const planId = planRes[0].id as string;
+  const starts = new Date(Date.now() - 86400_000).toISOString();
+  const ends = new Date(Date.now() + 30 * 86400_000).toISOString();
+  const act = await adminRpc("activate_subscription", {
+    p_student_id: studentId,
+    p_plan_id: planId,
+    p_starts_at: starts,
+    p_ends_at: ends,
+    p_application_id: null,
+    p_grace_days: 0,
+    p_paid_access_mode: "all_entitled",
+  });
+  if (!act.ok || typeof act.json !== "string") {
+    throw new Error(`activate_subscription failed: ${act.status} ${act.text}`);
+  }
+  const subscriptionId = act.json;
+  return {
+    subscriptionId,
+    cleanup: async () => {
+      await deleteSubscriptionFixture(subscriptionId);
+    },
+  };
+}
