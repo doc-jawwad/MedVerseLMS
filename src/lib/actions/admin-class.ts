@@ -7,6 +7,7 @@ import {
   writeAdminSelectedYearId,
 } from "@/lib/admin/selected-class";
 import { adminCanAccessYear } from "@/lib/admin/year-assignments";
+import { adminClassRedirectTarget } from "@/lib/admin/class-redirect";
 
 /**
  * Sets the durable admin class cookie and redirects with `?year=` so
@@ -25,8 +26,5 @@ export async function setAdminClassAction(formData: FormData) {
   }
   await writeAdminSelectedYearId(yearId);
   revalidatePath("/admin");
-  const next = nextRaw.startsWith("/admin") ? nextRaw.split("?")[0] : "/admin/library";
-  const params = new URLSearchParams();
-  params.set("year", yearId);
-  redirect(`${next}?${params.toString()}`);
+  redirect(adminClassRedirectTarget(nextRaw, yearId));
 }

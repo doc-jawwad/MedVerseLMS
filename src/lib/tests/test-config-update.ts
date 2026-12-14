@@ -2,6 +2,8 @@
  * Pure allowlist picker for updateTestConfig — kept free of "use server"
  * so unit tests can import without pulling the actions graph.
  */
+import { isTestType, type TestType } from "./test-type.ts";
+
 /** Max length matches tests_syllabus_length_chk (docs/test-rules.md). */
 export const TEST_SYLLABUS_MAX_CHARS = 8000;
 
@@ -20,7 +22,7 @@ export type TestConfig = {
   min_questions: number;
   /** Counted attempts per student; default 1. >= 1, no upper cap. Frozen after publish. */
   max_attempts: number;
-  test_type: "formal" | "mock";
+  test_type: TestType;
   /** Optional plain-text syllabus; null clears. Frozen after publish. */
   syllabus: string | null;
 };
@@ -69,4 +71,22 @@ export function pickTestConfigUpdate(
     return { error: "no_test_config_fields" };
   }
   return out;
+}
+
+/**
+ * Insert row for createTest: only allowlisted keys, an explicit valid
+ * test_type (never the silent DB default), year/syllabus overridden by the
+ * caller. Unknown keys are rejected like updateTestConfig.
+ */
+export function buildCreateTestRow(
+  config: Partial<TestConfig> & Record<string, unknown>,
+  yearId: string,
+  syllabus: string | null
+): TestConfig | { error: string } {
+  const picked = pickTestConfigUpdate(config);
+  if ("error" in picked) return picked;
+  if (!isTestType(picked.test_type)) {
+    return { error: "Choose a test type (Formal or Mock)." };
+  }
+  return { ...picked, year_id: yearId, syllabus } as TestConfig;
 }
