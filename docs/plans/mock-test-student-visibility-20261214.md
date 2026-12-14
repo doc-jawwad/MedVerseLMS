@@ -50,7 +50,7 @@ There is no hard-coded Block 7 filter. Static reading identifies five source-lev
 | RC-4 | **The listing reimplements catalog membership** instead of calling `can_view_test`. | Besides RC-3, it ignores `account_allows_lms()`: a suspended or blocked account calling the RPC directly would get catalog rows, although the page gate hides them in the UI. `count(tq.id)` is computed through the audience × enrollment join. Today that is safe only because `enrollments_one_live` allows a single live enrollment per student, so it is a latent fan-out and not a current defect. | Static |
 | RC-5 | **Grouping key is the raw `subject_id` and the label is the raw `subject_name`** (F10, F11). | Departmental rows and Block rows are mixed under arbitrary headers. Block identity (`product_key`) is ignored. Null subjects have no key at all. | Static |
 
-RC-1 explains "teachers published many, students see one". RC-2 to RC-4 make the same symptom possible for correctly typed tests. All five are fixed together. Fixing only RC-1 leaves mixed and grant-only mocks invisible. Fixing only RC-2 to RC-4 leaves new mocks mis-typed.
+RC-1 explains "teachers published many, students see one". RC-2 to RC-4 make the same symptom possible for correctly typed tests; RC-5 misgroups tests that do survive the listing. All five are fixed together. Fixing only RC-1 leaves mixed and grant-only mocks invisible. Fixing only RC-2 to RC-4 leaves new mocks mis-typed.
 
 ---
 
@@ -69,7 +69,7 @@ Draft builder (questions, audience/grants, entitlement) ─▶ validate_test / p
 Student /mock-test ─ SectionLock gate (unchanged) ─▶ rpc list_student_mock_tests()
    DB: tests WHERE test_type='mock' AND status IN (published,closed) AND can_view_test(id)
        LEFT JOIN subjects; question_count via scalar subquery; content_allowed = can_access_test(id)
-   App: groupMockTests(rows) → Block/FY groups (BLOCK_PRODUCT_DEFS order) → departmental groups → "Mixed"
+   App: read caller's current active enrollment year (if any); groupMockTests(rows, currentYearNumber) → year-aware Block/FY groups → departmental groups → "Mixed"
         Start / Resume / Review / Locked / Closed per row ─▶ /tests/[id]/attempt ─▶ start_attempt (unchanged authority)
 ```
 
@@ -301,7 +301,7 @@ The existing `test-builder.spec.ts` and `test-draft-manage.spec.ts` are re-run o
 ### 7.4 Migration checks
 
 - **M1** Static: the migration file contains no `insert|update|delete|truncate|alter table`.
-- **M2** Apply it to a clean local DB, then run the full migration chain once. This is the only full-chain run.
+- **M2** Reset a clean local DB and run the full migration chain once with the new migration included in timestamp order; verify the RPC through PostgREST after schema-cache refresh. This is the only full-chain run.
 - **M3** An `EXPLAIN` on 200 synthetic mock tests.
 - **M4** Rollback rehearsal (§11).
 
@@ -374,7 +374,7 @@ Staging and production promotion, and any R1–R3 data actions, each need separa
   - (d) A mutable "also list in Mock Tests" overlay flag on formal tests. A formal test would show on a page that promises practice semantics, it adds new schema, and it blurs ranking semantics. It could be revisited only if FD-1 rejects R2 copies.
   - (e) A SQL backfill of `test_type`. It violates the frozen-config rule and rewrites history.
   - (f) Let a grant open the Mock Tests `SectionLock`. That is a product change (FD-2) and is not needed for correctness.
-- (g) Support app-first deployment with `content_allowed ?? true`. This is fail-open if the old RPC is still installed; DB-first is the safe order.
+  - (g) Support app-first deployment with `content_allowed ?? true`. This is fail-open if the old RPC is still installed; DB-first is the safe order.
 - **Consequences.** One function now owns catalog membership. The RPC lists only rows authorized by `can_view_test`; presentation uses year-aware product grouping. A small UI change makes type visible and editable in draft. There is no table/column schema change, but the RPC return contract changes.
 
 ---
