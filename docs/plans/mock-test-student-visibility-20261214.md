@@ -1,6 +1,6 @@
 # Plan + ADR — Mock Test student visibility (#43 / Master #11)
 
-**Status:** CHATGPT DESIGN REVIEW COMPLETE / PENDING_FOUNDER_DOC_APPROVAL. Nothing here is implemented or authorized for implementation.
+**Status:** READY TO BUILD — founder approved D-DOC (§5) on 14 December 2026. Nothing here authorizes production data access, deployment, protected merge or paid CI.
 **Source baseline:** `72994e89298cd7068776729e857e3031bad31945` (production, `release/r2-ospe-s360-20261201`). All source findings below are from static reading of that tree.
 **Plan branch:** `docs/mock-test-visibility-plan-20261214`. The initial plan commit is based exactly on the source baseline; this review amendment is another documentation-only commit on the same branch. PR #42 and the deployed branch are untouched.
 **Data boundary:** no production DB access, no customer or attempt data read, no writes, no migrations applied, no paid CI.
@@ -386,7 +386,7 @@ Staging and production promotion, and any R1–R3 data actions, each need separa
 | **FD-1** | (a) Separately authorize read-only R0 in production for the named class/test metadata. (b) After the fix, authorize R1/R2 only for individually identified tests that pass the snapshot-safety checks in §8. (c) Confirm that R2 copies are acceptable only when frozen/current question versions match and there are no voided questions; otherwise require a separate decision. (d) Confirm close-now is **not** used to accelerate remediation of currently open tests. | Blocks production diagnosis/remediation only, **not** the code fix. | (a) yes, named test metadata only; (b) yes after per-test checks; (c) conditional; (d) not used. |
 | **FD-2** | Should an **unsubscribed** student holding a live grant to a mock test see `/mock-test`? Today `SectionLock` blocks the page, and the test is still reachable via `/tests`. | Non-blocking. | Keep the gate (no change). |
 | **FD-3** | Label for null-subject mock tests. | Non-blocking. | "Mixed", matching the admin form. |
-| D-DOC | Approve the §5 canonical doc additions to `test-rules.md`, `permissions.md`, `database.md` and `architecture.md` (doc-first rule). | Blocks implementation. | Approve with this plan. |
+| D-DOC | Approve the §5 canonical doc additions to `test-rules.md`, `permissions.md`, `database.md` and `architecture.md` (doc-first rule). | <badge>Approved by founder 2026-12-14</badge> | Approved. Sonnet's first implementation commit must update these canonical docs before code changes. |
 
 Grant-only listing (MT-04) is **not** treated as an open decision. `permissions.md` and `access-eligibility-analytics.md` already define catalog membership as "current year/audience **or** live allow-grant", and `validate_test` already publishes grant-only tests. The listing is brought into line with that rule.
 
