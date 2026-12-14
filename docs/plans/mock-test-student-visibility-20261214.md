@@ -32,7 +32,7 @@ There is no hard-coded Block 7 filter. Static reading identifies five source-lev
 | F11 | `subjects.product_key` (nullable; `block-1..12`, `medicine|surgery|gynecology|pediatrics`; unique per `(year_id, product_key)`) is the Block / Final-Year product identity. `NULL` means a departmental QB-taxonomy subject. The canonical order and labels are `BLOCK_PRODUCT_DEFS`. | `20260920073248_data_spine_prof_blocks_bin.sql`, `src/lib/academic-tree/product-structure.ts`, `docs/architecture.md` §2, §2c and "Major data-migration risk" |
 | F12 | The admin create form offers **every** subject row of the year: departmental rows, Block rows and `— Mixed —` (NULL). | `test-config-form.tsx`, `new/page.tsx` |
 | F13 | `return_to_draft_test` is allowed only when the test is published, `opens_at > now()` and it has zero attempts; it clears `question_version_id`, so republish freezes each question's then-current version. `reuse_test_as_draft` is allowed when the test is published or closed and `closes_at ≤ now()`. It copies test config, audiences, prep and question IDs/order/marks, but sets copied `question_version_id` to NULL and resets `voided=false` / `void_policy=NULL`; republish freezes current versions. It does not copy grants, attempts, ranks or placements, and leaves the source unchanged. | `docs/test-rules.md`, `20261011120000_test_return_draft_reuse_syllabus.sql` |
-| F14 | `start_attempt` checks `status <> 'published' or now() < opens_at or now() >= closes_at`. A NULL window yields NULL and does not raise, so year-round mocks can start. A closed test raises `test_window_closed`. | `20261012120000_start_attempt_resume_race.sql` |
+| F14 | For a **new** attempt, `start_attempt` checks `status <> 'published' or now() < opens_at or now() >= closes_at`. A NULL window yields NULL and does not raise, so year-round mocks can start. A new start on a closed/expired test raises `test_window_closed`; an existing same-device `in_progress` attempt follows the separate resume path and can continue. | `20261012120000_start_attempt_resume_race.sql` |
 | F15 | The student `/tests` catalog reads `tests` through RLS (`can_view_test`) with **no** `test_type` filter. Mock tests, and formal tests created by mistake, are both listed there. | `src/app/(student)/tests/page.tsx`, `docs/permissions.md` (tests row) |
 | F16 | Canonical docs (`test-rules.md`, `permissions.md`, `database.md`, `access-eligibility-analytics.md`) **never mention** `test_type` or the Mock Tests catalog. Leaderboards are formal-only by `architecture.md` §4. | docs grep |
 | F17 | Inserts are already forced to `status='draft'` (`tests_zz_guard_initial_status`, `20261127120000`). Publication is re-checked by `guard_test_status_transition`. | `20261127120000_frozen_exam_membership_concurrency.sql` |
@@ -82,14 +82,14 @@ Authority stays in Postgres. `can_view_test` decides what is listed, and `start_
 ### 4.1 Admin creation (MT-01, MT-02)
 
 1. **`/admin/tests` header link.** If `typeFilter === "mock"`, link to `/admin/tests/new?type=mock` with the label "Create mock test". If `typeFilter === "formal"`, link to `?type=formal`. Otherwise use the bare `/admin/tests/new` (generic = Formal). The "Show all" link is unchanged.
-2. **`/admin/tests/new`.** Read `searchParams.type` through a new pure helper, `parseRequestedTestType(raw): "formal" | "mock"`, in `src/lib/tests/test-type.ts`. It is an allowlist: anything other than `"mock"` returns `"formal"`. Pass `initial={{ year_id, test_type }}`. Set the heading to "Create mock test" or "Create test". Pass `next` to `requireAdminClass` **with** the query string, so the class-picker round trip keeps the type. Check that `AdminClassPicker` accepts a `next` that has a query string; if it strips it, fix it there.
+2. **`/admin/tests/new` and class-picker round trip.** Read `searchParams.type` through a new pure helper, `parseRequestedTestType(raw): "formal" | "mock"`, in `src/lib/tests/test-type.ts`. It is an allowlist: anything other than `"mock"` returns `"formal"`. Pass `initial={{ year_id, test_type }}`. Set the heading to "Create mock test" or "Create test". Pass `next` to `requireAdminClass` with the query string. `AdminClassPicker` already passes `next` through a hidden field, but `setAdminClassAction` (`src/lib/actions/admin-class.ts`) currently strips the query string before redirecting. Fix that action narrowly: when the destination is exactly `/admin/tests/new`, preserve only `type=mock|formal` from `next`, then append the selected `year`; do not preserve arbitrary query parameters. U2 and E3 test this full round trip.
 3. **`TestConfigForm`.**
    - Move the Test type control to the top, next to Title.
    - Enable it for **any draft** (`!readOnly`), not just for new tests. The DB already allows this (F6), and §8 depends on it.
    - When the test is no longer a draft, the control stays disabled and reads "Test type is frozen after publish."
    - The default stays `initial?.test_type ?? "formal"`.
 4. **`createTest()` server validation.** Before inserting, reject unless `config.test_type ∈ {"formal","mock"}` (`isTestType` from the same helper). Return a typed error. Never fall back to the DB default when the field is missing. **Defence in depth:** build the insert row from an explicit allowlist of `TestConfig` keys, reusing `TEST_CONFIG_UPDATE_KEYS`, instead of `...config`. `status` is already DB-guarded (F17), so this hardens the action and does not change behaviour.
-5. **Admin list visibility.** Add a compact **Type** badge (Formal or Mock) per row in `/admin/tests`. Without it, a mis-typed test cannot be seen from the unfiltered list. R0 depends on this.
+5. **Admin list visibility.** Add a compact **Type** badge (Formal or Mock) per row in `/admin/tests` to make mis-typed tests easier to spot in the unfiltered list. R0 can already use the existing `?type=formal` / `?type=mock` filters and does not depend on this badge.
 6. **Unchanged:** `updateTestConfig` already allowlists `test_type`, and the DB freeze trigger is unchanged. `/admin/mock-tests` is still a redirect. No new admin route.
 
 ### 4.2 Student listing RPC (MT-03 to MT-09)
@@ -113,8 +113,17 @@ returns table (
   my_attempt_state text,
   content_allowed boolean   -- can_access_test(t.id): Start vs Locked (UX only)
 )
-...
-  from public.tests t
+select
+  t.id, t.title, s.id, s.name, s.product_key, s.sort_order,
+  t.year_id, y.year_number, t.status, t.opens_at, t.closes_at,
+  t.duration_minutes,
+  (select count(*) from public.test_questions tq where tq.test_id = t.id),
+  (select ta2.state from public.test_attempts ta2
+   where ta2.test_id = t.id and ta2.student_id = auth.uid()
+     and ta2.state <> 'invalidated'
+   order by ta2.created_at desc limit 1),
+  public.can_access_test(t.id)
+from public.tests t
   join public.years y on y.id = t.year_id
   left join public.subjects s on s.id = t.subject_id
   where t.test_type = 'mock'
@@ -129,18 +138,18 @@ returns table (
 - The page continues using `requireUser()` (not `requireStudent()`) and reads the caller's own active enrollment year, if any, for labels. Do not add an enrollment redirect: preserve the current Mock Tests route and grant-only catalog behavior.
 - Group ordering is presentation and lives in the app (§4.3). The SQL `order by` only fixes order within a group.
 - **Why `can_view_test` and not inline joins.** It is the documented catalog contract (`permissions.md` §"Catalog", `access-eligibility-analytics.md` precedence rule 1). It brings `account_allows_lms()`, year audience with active enrollment, and live allow-grant into the listing all at once. Any future change to it applies here automatically. Draft, archived and invalidated tests are excluded twice: by the `status` predicate and inside `can_view_test`.
-- **Performance.** There is one `can_view_test` call per published or closed mock test across the tenant (tens of rows). `tests_type_year_status_idx` (`20260922000001` Part A) supports the pre-filter. The acceptance step is an `EXPLAIN (ANALYZE)` on a synthetic fixture of ≥ 200 mock tests. If it is slow, add a set-based pre-filter that mirrors the audience-or-grant predicate *in addition to* `can_view_test`, never instead of it.
+- **Performance.** The actual tenant-wide mock-test count is not assumed. `tests_type_year_status_idx` (`20260922000001` Part A) supports the `test_type` pre-filter. The acceptance step is an `EXPLAIN (ANALYZE)` on a synthetic fixture of ≥ 200 mock tests. If it is slow, add a set-based pre-filter that mirrors the audience-or-grant predicate *in addition to* `can_view_test`, never instead of it.
 - `content_allowed` is **UX only**. `start_attempt` still checks `can_access_test`, the session and the window itself (F14). Restrictions, entitlement and plan gates stay where they are (MT-09).
 
 ### 4.3 Grouping semantics (MT-05, MT-11)
 
-A new pure helper, `groupMockTests(rows)` in `src/lib/tests/mock-test-groups.ts`, is unit-testable and has no I/O.
+A new pure helper, `groupMockTests(rows, currentYearNumber)` in `src/lib/tests/mock-test-groups.ts`, is unit-testable and has no I/O.
 
 | Row | Group key | Label | Group order |
 |---|---|---|---|
-| `product_key` set (Block or Final-Year) | `pk:<product_key>` | `findBlockProduct(key).name` (e.g., "Block 7", "Medicine") | Index in `BLOCK_PRODUCT_DEFS` (first tier) |
-| `subject_id` set, `product_key` NULL (departmental row) | `subj:<subject_id>` | `subject_name` | Second tier, by `subject_sort_order` nulls last, then name |
-| `subject_id` NULL | `mixed` | **"Mixed"**, matching the admin's "— Mixed —" | Last |
+| `product_key` set (Block or Final-Year) | `pk:<test_year_id>:<product_key>` | `findBlockProduct(key).name` (e.g., "Block 7", "Medicine") | Index in `BLOCK_PRODUCT_DEFS` (first tier), then source year |
+| `subject_id` set, `product_key` NULL (departmental row) | `subj:<test_year_id>:<subject_id>` | `subject_name` | Second tier, by `subject_sort_order` nulls last, then name/year |
+| `subject_id` NULL | `mixed:<test_year_id>` | **"Mixed"**, matching the admin's "— Mixed —" | Last, by source year |
 
 - Group keys include `test_year_id`: `pk:<test_year_id>:<product_key>`, `subj:<test_year_id>:<subject_id>`, and `mixed:<test_year_id>`. This prevents identical product keys or Mixed tests from different source years being merged. Departmental subject IDs are already unique, but the year remains explicit for consistency.
 - If `test_year_number` differs from the student's current active enrollment year, append ` (Year N)` to the label. This applies whether visibility came from a multi-year `test_audiences` row or an individual grant; it is **not** grant-only. If the caller has no active enrollment, include the year on every group label.
@@ -305,7 +314,7 @@ The existing `test-builder.spec.ts` and `test-draft-manage.spec.ts` are re-run o
 - **R0 — Read-only diagnosis (founder/admin, after separate production read authorization).** The existing `/admin/tests?type=formal` and `?type=mock` filters already work; the Type badge in §4.1 is a convenience, not a prerequisite. Compare the intended mock-test list against both filters for each class and record only test IDs/titles/type/subject/status/window (no student or attempt rows). Mixed and grant-only mocks are fixed by the listing change without data actions. Only **mis-typed** tests (RC-1) need R1 or R2.
 - **R1 — Mis-typed, published, `opens_at` still in the future, zero attempts.** Before calling `return_to_draft_test`, compare every source `test_questions.question_version_id` with its linked `questions.current_version_id`. Proceed only if every pair is identical. The RPC clears frozen IDs and `publish_test` re-freezes current versions; the equality check is what guarantees the question snapshot does not change. If any version differs, do not use R1; leave the source unchanged and defer remediation or obtain a separate founder decision.
 - **R2 — Mis-typed, window closed (`closes_at ≤ now()`), with or without attempts.** Before `reuse_test_as_draft`, require every source `question_version_id` to equal its linked current version and require zero voided questions. The existing reuse RPC copies question IDs/order/marks but sets `question_version_id=NULL` and resets `voided=false` / `void_policy=NULL`; republish therefore freezes current versions and would otherwise unvoid questions. If either check fails, do not use this RPC for a faithful copy; leave the source unchanged and obtain a separate preservation decision/design. When checks pass, use the existing audited `reuse_test_as_draft` → set Type to Mock → publish. **The original formal test, its attempts, results, ranks and frozen snapshot stay exactly as they are.** Grants are not copied (F13): for grant-only sources the admin re-grants on the copy.
-- **R3 — Mis-typed and currently open.** Leave it as is. Students can already take it from `/tests` and the Dashboard. After it closes, apply R2 if a mock copy is wanted. Do not use close-now for remediation unless the founder decides otherwise (FD-1c), because it would cut short a live sitting.
+- **R3 — Mis-typed and currently open.** Leave it as is. Students can already take it from `/tests` and the Dashboard. After it closes, apply R2 if a mock copy is wanted. Do not use close-now for remediation unless the founder decides otherwise (FD-1d), because it would cut short a live sitting.
 - **Never:** flip the type of a published row, or merge attempts across the original and the copy. A student's mock-copy attempt is a new attempt on a new test, and it is not added to formal ranks.
 
 ---
