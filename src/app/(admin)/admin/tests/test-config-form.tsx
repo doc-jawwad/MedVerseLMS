@@ -122,7 +122,7 @@ export function TestConfigForm({
           <SelectTrigger data-testid="test-type-select"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="formal">Formal (timed, competitive)</SelectItem>
-            <SelectItem value="mock">Mock (practice, schedule optional)</SelectItem>
+            <SelectItem value="mock">Mock (self-assessment, schedule optional)</SelectItem>
           </SelectContent>
         </Select>
         {readOnly && <p className="text-xs text-muted-foreground">Test type is frozen after publish.</p>}
