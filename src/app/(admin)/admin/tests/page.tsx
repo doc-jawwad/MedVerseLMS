@@ -3,6 +3,7 @@ import { requireAdmin } from "@/lib/auth/require-user";
 import { requireAdminClass } from "@/lib/admin/require-admin-class";
 import { requireAdminAnyPermission } from "@/lib/admin/require-admin-permission";
 import { yearDisplayName } from "@/lib/library/types";
+import { adminCreateTestHref } from "@/lib/tests/test-type";
 import { formatDateTime } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -83,7 +84,9 @@ export default async function AdminTestsPage({
             </Button>
           )}
           <Button asChild className="h-9">
-            <Link href="/admin/tests/new">Create test</Link>
+            <Link href={adminCreateTestHref(typeFilter)} data-testid="admin-create-test-link">
+              {typeFilter === "mock" ? "Create mock test" : "Create test"}
+            </Link>
           </Button>
         </div>
       </div>
@@ -93,6 +96,7 @@ export default async function AdminTestsPage({
           <TableHeader>
             <TableRow>
               <TableHead className="min-w-[10rem]">Title</TableHead>
+              <TableHead>Type</TableHead>
               <TableHead className="hidden sm:table-cell">Year</TableHead>
               <TableHead className="hidden md:table-cell">Subject</TableHead>
               <TableHead>Questions</TableHead>
@@ -104,7 +108,7 @@ export default async function AdminTestsPage({
           <TableBody>
             {(tests ?? []).length === 0 && (
               <TableRow>
-                <TableCell colSpan={7} className="text-center text-muted-foreground">
+                <TableCell colSpan={8} className="text-center text-muted-foreground">
                   No tests yet.
                 </TableCell>
               </TableRow>
@@ -120,6 +124,14 @@ export default async function AdminTestsPage({
                     <Link href={`/admin/tests/${t.id}`} className="font-medium hover:underline">
                       {t.title}
                     </Link>
+                  </TableCell>
+                  <TableCell>
+                    <Badge
+                      variant={t.test_type === "mock" ? "secondary" : "outline"}
+                      data-testid={`test-type-badge-${t.id}`}
+                    >
+                      {t.test_type === "mock" ? "Mock" : "Formal"}
+                    </Badge>
                   </TableCell>
                   <TableCell className="hidden sm:table-cell">
                     Y{y?.year_number}

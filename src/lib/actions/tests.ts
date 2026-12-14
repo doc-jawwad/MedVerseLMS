@@ -12,10 +12,12 @@ import { readAdminSelectedYearId } from "@/lib/admin/selected-class";
 import { createClient } from "@/lib/supabase/server";
 import type { QuestionContent, QuestionMeta } from "@/lib/actions/questions";
 import {
+  buildCreateTestRow,
   pickTestConfigUpdate,
   TEST_SYLLABUS_MAX_CHARS,
   type TestConfig,
 } from "@/lib/tests/test-config-update";
+import { isTestType } from "@/lib/tests/test-type";
 import {
   pickRandomQuestionIds,
   resolveMcqBankScope,
@@ -61,11 +63,8 @@ export async function createTest(config: TestConfig) {
   }
   // Class-first: create always binds to the selected admin class, not a
   // stale/empty Year control on the form.
-  const bound: TestConfig = {
-    ...config,
-    year_id: selectedYearId,
-    syllabus: syllabusNorm,
-  };
+  const bound = buildCreateTestRow(config, selectedYearId, syllabusNorm);
+  if ("error" in bound) return bound;
   const supabase = await createClient();
   if (config.subject_id) {
     const { data: subject } = await supabase
@@ -99,6 +98,12 @@ export async function updateTestConfig(
           ? "Invalid test configuration field."
           : "No valid fields to update.",
     };
+  }
+  if (
+    Object.prototype.hasOwnProperty.call(picked, "test_type") &&
+    !isTestType(picked.test_type)
+  ) {
+    return { error: "Choose a test type (Formal or Mock)." };
   }
   if (Object.prototype.hasOwnProperty.call(picked, "syllabus")) {
     const syllabusNorm = normalizeSyllabus(picked.syllabus);

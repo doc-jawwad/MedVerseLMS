@@ -61,6 +61,17 @@ Transitions into `closed` / `archived` / `invalidated` from a non-draft state ar
 
 **Soft-deleted questions (Content Bin):** a question with `deleted_at is not null` may still appear on a **draft** test (admins can remove it deliberately; there is no automatic detach). It must **not** pass publish: `validate_test` fails “no soft-deleted questions”, and `publish_test` refuses. This is a **prevention rule for future publishing only** — it does not rewrite already-published tests or their frozen history. Hard purge of Bin questions that still have any `test_questions` reference remains blocked (`question_referenced_by_test`); see [database.md](database.md) Content bin retention.
 
+### Test type (formal / mock)
+
+`tests.test_type` is `'formal'` (default) or `'mock'`. It is chosen at creation, editable **only while the test is `draft`**, and frozen after publish (`protect_published_test`). Creation requires an explicit valid type: the server action rejects a missing or invalid value and never falls back silently to the database default.
+
+- **Same engine, different publish checklist.** Both types use the same lifecycle, attempt engine, snapshot/freeze model and audited return-to-draft / reuse actions. Their `validate_test` schedule checks are **not identical**: a formal test requires a valid schedule (`opens_at < closes_at`, `closes_at` in the future) and a duration that fits the window; a mock test may omit the window, and intentionally passes both the schedule and the duration-fit checks. Mock validation still requires `duration_minutes > 0` and the shared question, content, marking and audience checks.
+- **Mock window semantics.** When `opens_at` and `closes_at` are both NULL the mock is year-round (`start_attempt` does not reject a NULL window). If a window is supplied, `start_attempt` enforces its open/close bounds and caps attempt expiry at `closes_at`.
+- **Mock Tests catalog (student `/mock-test`)** = `can_view_test(id)` ∩ `test_type = 'mock'` ∩ `status in ('published','closed')`, listed by `list_student_mock_tests()`. Catalog membership is the existing `can_view_test` contract (see Access below) — year audience with active enrollment **or** an unrevoked allow-grant. Mock tests also remain visible in the general `/tests` catalog.
+- **Grouping is presentation only:** Block / Final-Year product (`subjects.product_key`) → departmental subject → Mixed (no subject), each separated by the source test year. It never remaps departmental subjects to Blocks.
+- **Mock tests are self-assessment tests on the shared test engine.** They are not the separate Practice engine, and only formal-test attempts enter the formal leaderboard / `rank_test` surfaces.
+- The page keeps its live-subscription lock; row states (Start / Resume / Review / Closed / Not open yet / Locked) are UX only — `start_attempt` remains the authority.
+
 ## Publish = snapshot
 
 `publish_test(test_id)`: validate → set `question_version_id := questions.current_version_id` on every test_questions row → status 'published' → refresh `questions.used_in_test` cache → audit log. After publish, test config (including `tests.syllabus`), `test_prep_guidelines.body_text`, and test_questions are immutable (triggers), except `voided`/`void_policy`. A test with student audience **Neither** must stay `draft` — unpublished tests are never catalogued. Free vs paid audience is `tests.entitlement` (`free` vs `any_subscription`), not a second access model. Subscription never removes `entitlement = 'free'`.

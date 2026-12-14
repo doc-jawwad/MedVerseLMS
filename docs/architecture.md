@@ -266,6 +266,7 @@ Subscription **application** stores the selected purchase class. Subscription **
 - **Test MCQ** remains a formal timed test (`tests` + attempt RPCs).
 - Practice remains separate from exams.
 - **`rank_test`** remains the only ranking source.
+- **Formal vs mock tests.** `tests.test_type` distinguishes formal competitive tests (scheduled window required, feed the formal leaderboard) from **mock** self-assessment tests (window optional, year-round when unset). Both use the existing `tests` / attempt infrastructure and state machine; mock tests are **not** the separate Practice engine and never enter formal ranking. The student Mock Tests page lists them via `list_student_mock_tests()` (catalog = `can_view_test`) and groups by Block / Final-Year product, then departmental subject, then Mixed — presentation only ([test-rules.md](test-rules.md)).
 
 ### 9. Practice (product law; separate from exams)
 
