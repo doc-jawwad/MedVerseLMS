@@ -1,7 +1,7 @@
 -- #43 Mock Tests student listing: catalog parity with can_view_test.
 -- Synthetic fixtures only; everything is rolled back. The RPC is read-only.
 begin;
-select plan(33);
+select plan(34);
 
 select test_helpers.as_runner();
 select test_helpers.allow_direct_test_status();
@@ -171,11 +171,36 @@ select is((select count(*)::int from public.list_student_mock_tests() where test
 select test_helpers.as_anon();
 select throws_ok($$ select * from public.list_student_mock_tests() $$, null, null, 'P16 anon is denied');
 
+-- AUD-01: a real attempt + answer rows for S1 (existing exam RPCs, no new model),
+-- so the attempt_answers checksum is not trivially empty.
+select test_helpers.as_runner();
+select test_helpers.make_published_test(
+  (select topic_id from topics235 where year_id = (select y3 from yrs3)), (select y3 from yrs3), 3
+) as id into temp tx_attempt_test;
+grant select on tx_attempt_test to authenticated;
+select test_helpers.as_user((select id from s1));
+select public.start_attempt((select id from tx_attempt_test), '11111111-1111-1111-1111-111111111111'::uuid) as payload into temp t_start235;
+grant select on t_start235 to authenticated;
+select ((select payload from t_start235) ->> 'attempt_id')::uuid as aid,
+       (value ->> 'question_version_id')::uuid as qv, ordinality
+  into temp t_q235
+  from jsonb_array_elements((select payload from t_start235) -> 'questions') with ordinality;
+grant select on t_q235 to authenticated;
+select public.save_answer(aid, qv, 'A', false, ordinality::bigint, '11111111-1111-1111-1111-111111111111'::uuid) from t_q235 where ordinality <= 2;
+select public.submit_attempt((select aid from t_q235 limit 1), '11111111-1111-1111-1111-111111111111'::uuid) as result into temp t_sub235;
+select test_helpers.as_runner();
+select ok(
+  (select count(*) from public.test_attempts where student_id = (select id from s1) and state = 'submitted') >= 1
+  and (select count(*) from public.attempt_answers) >= 2,
+  'AUD-01 fixture holds a submitted attempt with answer rows'
+);
+
 -- P20 read-only guarantee ------------------------------------------------------
 select test_helpers.as_runner();
 create temp table chk_before as
 select
   (select md5(coalesce(string_agg(t::text, '|' order by t.id), '')) from public.test_attempts t) as att,
+  (select md5(coalesce(string_agg(t::text, '|' order by t.id), '')) from public.attempt_answers t) as ans,
   (select md5(coalesce(string_agg(t::text, '|' order by t.test_id, t.year_id), '')) from public.test_audiences t) as aud,
   (select md5(coalesce(string_agg(t::text, '|' order by t.id), '')) from public.access_grants t) as grants,
   (select md5(coalesce(string_agg(t.id::text || coalesce(t.question_version_id::text, ''), '|' order by t.id), '')) from public.test_questions t) as frozen;
@@ -193,13 +218,14 @@ end $$;
 create temp table chk_after as
 select
   (select md5(coalesce(string_agg(t::text, '|' order by t.id), '')) from public.test_attempts t) as att,
+  (select md5(coalesce(string_agg(t::text, '|' order by t.id), '')) from public.attempt_answers t) as ans,
   (select md5(coalesce(string_agg(t::text, '|' order by t.test_id, t.year_id), '')) from public.test_audiences t) as aud,
   (select md5(coalesce(string_agg(t::text, '|' order by t.id), '')) from public.access_grants t) as grants,
   (select md5(coalesce(string_agg(t.id::text || coalesce(t.question_version_id::text, ''), '|' order by t.id), '')) from public.test_questions t) as frozen;
 select is(
-  (select (b.att, b.aud, b.grants, b.frozen)::text from chk_before b),
-  (select (a.att, a.aud, a.grants, a.frozen)::text from chk_after a),
-  'P20 RPC calls leave attempts, audiences, grants and frozen question versions unchanged'
+  (select (b.att, b.ans, b.aud, b.grants, b.frozen)::text from chk_before b),
+  (select (a.att, a.ans, a.aud, a.grants, a.frozen)::text from chk_after a),
+  'P20 RPC calls leave attempts (scores/ranks), attempt_answers, audiences, grants and frozen versions unchanged'
 );
 
 -- ACL / definer posture -----------------------------------------------------------
