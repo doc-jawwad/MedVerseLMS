@@ -143,7 +143,7 @@ from public.tests t
 
 ### 4.3 Grouping semantics (MT-05, MT-11)
 
-A new pure helper, `groupMockTests(rows, currentYearNumber)` in `src/lib/tests/mock-test-groups.ts`, is unit-testable and has no I/O.
+A new pure helper, `groupMockTests(rows, currentYearNumber: number | null)` in `src/lib/tests/mock-test-groups.ts`, is unit-testable and has no I/O.
 
 | Row | Group key | Label | Group order |
 |---|---|---|---|
