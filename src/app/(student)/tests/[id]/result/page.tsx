@@ -230,7 +230,7 @@ export default async function ResultPage({
       {reviewState.kind === "after_attempts" && (
         <Card className="shadow-none" data-testid="result-review-held">
           <CardContent className="pt-6 text-sm text-muted-foreground">
-            {`Answers and explanations stay hidden while you still have attempts left. They become visible after you use all ${test.max_attempts} attempts or when the test closes (${formatDateTime(test.closes_at)}).`}
+            Answer review is currently unavailable for this attempt.
           </CardContent>
         </Card>
       )}

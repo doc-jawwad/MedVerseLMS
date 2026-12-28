@@ -133,14 +133,14 @@ select throws_ok(
   'attempt_no_mismatch', 'multi: skipping ahead to attempt #3 is rejected'
 );
 
--- Review hold while reattempts remain
+-- Review while reattempts remain
 select is(
-  (select public.get_attempt_review((select aid from t_m1)) ->> 'reason'),
-  'available_after_attempts', 'review held while attempts remain'
+  (select public.get_attempt_review((select aid from t_m1)) ->> 'allowed'),
+  'true', 'review opens while attempts remain'
 );
 select ok(
-  not ((select public.get_attempt_review((select aid from t_m1))) ? 'items'),
-  'held review payload carries no items (no answer keys)'
+  ((select public.get_attempt_review((select aid from t_m1))) ? 'items'),
+  'first submission includes review items'
 );
 
 -- Reattempt #2
@@ -204,7 +204,7 @@ select throws_ok(
 );
 select is(
   (select jsonb_array_length(public.get_attempt_review((select aid from t_m1)) -> 'items')),
-  3, 'review opens once attempts are exhausted'
+  3, 'review remains open once attempts are exhausted'
 );
 select test_helpers.as_runner();
 
@@ -328,12 +328,12 @@ select lives_ok(
   'invalidated attempt no longer counts: a fresh attempt is allowed'
 );
 select is(
-  (select public.get_attempt_review((select aid from t_m3)) ->> 'reason'),
-  'available_after_attempts', 'review hold re-applies once an attempt is live again'
+  (select public.get_attempt_review((select aid from t_m3)) ->> 'allowed'),
+  'true', 'review remains open once an attempt is live again'
 );
 
 ------------------------------------------------------------------
--- 5. Closed test: no new attempts; resume ok; hold lifts
+-- 5. Closed test: no new attempts; resume ok; review remains open
 ------------------------------------------------------------------
 select test_helpers.as_user((select id from t_admin), gen_random_uuid());
 select public.close_test_now((select id from t_multi));
@@ -349,7 +349,7 @@ select lives_ok(
 );
 select is(
   (select public.get_attempt_review((select aid from t_m3)) ->> 'allowed'),
-  'true', 'review hold lifts when the test closes'
+  'true', 'review remains open when the test closes'
 );
 
 ------------------------------------------------------------------

@@ -15,7 +15,7 @@ export type AttemptReviewItem = {
   void_policy: string | null;
 };
 
-/** Multi-attempt hold: review withheld until attempts are exhausted or the test closes. */
+/** Legacy response during rollout to databases still enforcing the retake hold. */
 export const REVIEW_AVAILABLE_AFTER_ATTEMPTS = "available_after_attempts" as const;
 
 export type AttemptReviewPayload = {

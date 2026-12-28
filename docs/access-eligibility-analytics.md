@@ -338,7 +338,7 @@ Lifetime / historical analytics remain based on the student’s **historical sub
 | `student_weak_chapters` | Lifetime practice | practice answers, min 3 | No |
 | `average_rank` (inside summary) | Lifetime | mean of per-test `rank` among submitted | No — **not** a class cumulative board |
 | `test_leaderboard` | One test | submitted **and** caller `can_access_test` or admin | **Yes (view gate)** |
-| `get_attempt_review` | One attempt | owner/admin + `show_review` + retake hold (`max_attempts > 1` only; [test-rules.md](test-rules.md)) + live paid entitlement for review items | Review lock only |
+| `get_attempt_review` | One attempt | owner/admin + `show_review` + live paid entitlement for review items | Review lock only |
 | `test_summary` (admin) | One test | `registered` = **current** active enrollments in audience year; attempted/completed from attempts | Indirectly wrong denominator |
 | `admin_platform_summary` | Platform | `participation_pct` = current active enrollments with **any** submitted attempt ever | Wrong denominator |
 | `question_difficulty_report` | Platform | practice + test answers | No |
@@ -571,7 +571,7 @@ Subscription expiry flips Start → lock. It does not flip history cards off. Ye
 20. `recompute_test` (voids) may change scores/ranks of submitted attempts; subscription transitions must not.
 21. Secrets (Drive URL, signed object URL, `correct_key`, explanation, other students’ results beyond approved leaderboard view) never ride on catalog SELECT or blurred UI.
 22. One live class enrollment; one live subscription; at most one `in_progress` attempt per test and at most `tests.max_attempts` counted (`in_progress` + `submitted`) attempts per test (default 1; invalidated history preserved and never counted).
-23. After paid expiry: **score / % / result summary KEEP**; **review content LOCK** (stems, selected keys, correct keys, explanations). Authorization is server-side. Renewal restores review only. Independently, on multi-attempt tests review content is held until attempts are exhausted or the test closes ([test-rules.md](test-rules.md)).
+23. After paid expiry: **score / % / result summary KEEP**; **review content LOCK** (stems, selected keys, correct keys, explanations). Authorization is server-side. Renewal restores review only. Review timing applies independently to each submitted attempt ([test-rules.md](test-rules.md)).
 24. `close_test_now` stops admission **and** clamps live `in_progress` `expires_at` to `least(expires_at, now())`. Existing **30s / 60s** clocks apply to the clamped instant. No new grace. No force-submit. Resume-while-closed is same-device only.
 25. Latest MCQ selection wins via monotonic `save_seq`. Unanswered questions contribute zero on auto-submit (blank, not “wrong”).
 26. **NOT ELIGIBLE**, **MISSED**, **IN_PROGRESS**, and **SUBMITTED** are four distinct states and must not be collapsed.

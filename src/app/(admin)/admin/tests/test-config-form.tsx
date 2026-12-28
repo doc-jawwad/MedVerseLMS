@@ -64,7 +64,7 @@ export function TestConfigForm({
   const [negative, setNegative] = useState(initial?.negative_mark ?? 0);
   const [shuffleQ, setShuffleQ] = useState(initial?.shuffle_questions ?? true);
   const [shuffleO, setShuffleO] = useState(initial?.shuffle_options ?? false);
-  const [showReview, setShowReview] = useState(initial?.show_review ?? "after_close");
+  const [showReview, setShowReview] = useState(initial?.show_review ?? "after_submit");
   const [minQuestions, setMinQuestions] = useState(initial?.min_questions ?? 1);
   const [maxAttempts, setMaxAttempts] = useState(initial?.max_attempts ?? 1);
   const [syllabus, setSyllabus] = useState(initial?.syllabus ?? "");
@@ -183,7 +183,7 @@ export function TestConfigForm({
           <Label>Attempts allowed per student</Label>
           <Input type="number" min={1} step={1} value={maxAttempts} onChange={(e) => setMaxAttempts(Number(e.target.value))} disabled={disabled} data-testid="test-max-attempts" />
           <p className="text-xs text-muted-foreground">
-            1 = single attempt. Above 1, students may retake while the test is open; the best submitted score is ranked. Answer review stays hidden until attempts are used up or the test closes.
+            1 = single attempt. Above 1, students may retake while the test is open; the best submitted score is ranked. After-submit review reveals answers after each submission, even before a retake.
           </p>
         </div>
         <div className="grid gap-2">

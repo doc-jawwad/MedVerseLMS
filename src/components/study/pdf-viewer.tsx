@@ -258,7 +258,7 @@ export function PdfViewer({
         if (gen !== loadGenRef.current) return;
         // Defer quota UI work so first page is not blocked on estimate().
         void refreshOfflineUsage();
-        const pdfjs = await import("pdfjs-dist");
+        const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
         if (gen !== loadGenRef.current) return;
         pdfjsRef.current = pdfjs;
         setPdfjs(pdfjs);
