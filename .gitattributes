@@ -1,2 +1,5 @@
 *.sh text eol=lf
 deploy/scripts/*.sh text eol=lf
+deploy/scripts/*.py text eol=lf
+deploy/systemd/*.service text eol=lf
+deploy/systemd/*.conf text eol=lf

@@ -189,12 +189,13 @@ Templates live in `deploy/`. Replace `REPLACE_*` values on the host only.
 13. **DNS cutover (separate approval).** Cloudflare A/AAAA (or CNAME) to the VPS; proxy/WAF as chosen. Freeze Cloud `public` writes after cutover.
 14. **Restore drill** on a scratch host before any real exam.
 
-## Service restart
+## Emergency service recovery
 
-Independently:
+For deployments follow [rolling releases](rolling-releases.md). The commands below can interrupt traffic. Check the active slot first and recover only an offline service.
 
 ```
-systemctl restart medverse-next
+sudo medverse-release status
+systemctl status medverse-next medverse-next-green
 systemctl restart medverse-postgrest
 systemctl reload caddy          # or restart; config test first: caddy validate
 systemctl restart postgresql    # last resort; drops in-flight RPCs
@@ -204,10 +205,10 @@ Next is **not** `BindsTo` PostgREST. Restarting REST must not kill the Node proc
 
 ## Deploy, update, rollback (principles)
 
-- App: git checkout of a known revision on the VPS → `npm ci && npm run build` → restart Next. Keep the previous release directory to roll back the app.
+- Production app releases use the [two-slot release runbook](rolling-releases.md). Build a new immutable directory and promote it through Caddy. Never restart the serving Next process or replace the current link by hand during a release.
 - SQL: forward migrations only; ranking relocate must remain a one-function revert (`score_attempt` calling `rank_test` again) with **no** rank-column rewrite.
 - Do not dashboard-edit production Postgres.
-- Rollback of Caddy/PostgREST config is file revert + service restart.
+- For app rollback use `sudo medverse-release rollback`. For Caddy configuration recovery, restore the known-good configuration, validate it and reload gracefully.
 - Emergency recovery: new VPS from this runbook → restore R2 dump → same JWT secret → DNS to the new host. Auth remains on Cloud (unchanged).
 
 ## Tests, CI, load-test (required before production exams)

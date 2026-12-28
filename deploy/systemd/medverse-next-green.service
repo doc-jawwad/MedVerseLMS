@@ -1,0 +1,24 @@
+[Unit]
+Description=MedVerse LMS production Next.js green
+After=network.target
+
+[Service]
+Type=simple
+User=medverse
+Group=medverse
+WorkingDirectory=/opt/medverse/green
+EnvironmentFile=/etc/medverse/nextjs.env
+EnvironmentFile=/opt/medverse/green/RELEASE_ENV
+Environment=NODE_OPTIONS=--dns-result-order=ipv4first
+ExecStart=/usr/bin/node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3002
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=75
+LimitNOFILE=65535
+MemoryHigh=1536M
+MemoryMax=2G
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
