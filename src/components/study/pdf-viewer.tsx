@@ -262,7 +262,7 @@ export function PdfViewer({
         if (gen !== loadGenRef.current) return;
         pdfjsRef.current = pdfjs;
         setPdfjs(pdfjs);
-        pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+        pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs?v=legacy-4.10.38";
 
         let loadingTask: {
           promise: Promise<PdfDocument>;

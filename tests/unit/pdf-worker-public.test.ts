@@ -63,6 +63,6 @@ describe("public PDF.js worker path", () => {
 
   it("viewer still points at the public worker URL", () => {
     const viewer = read("src/components/study/pdf-viewer.tsx");
-    assert.match(viewer, /workerSrc = "\/pdf\.worker\.min\.mjs"/);
+    assert.match(viewer, /workerSrc = "\/pdf\.worker\.min\.mjs\?v=legacy-4\.10\.38"/);
   });
 });
