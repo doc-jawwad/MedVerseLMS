@@ -1,0 +1,9 @@
+# Exam expiry across deployment switches, 28 December 2026
+
+Two one-minute, three-question tests ran on the production VPS in a private copy of the production schema, with isolated PostgREST, Caddy and deployed blue and green app builds. The installed switching logic used private endpoints with reload scheduled against the server deadline. No public cutover, manual submit, accelerated clocks or deadline updates occurred.
+
+- Open tab. All three saves were acknowledged before expiry. The private blue-to-green proxy reload started 12 ms after the server deadline. The visible timer reached zero, the browser submitted once, and the server accepted the submission 1.275 seconds after expiry during deployment verification. The regular submit RPC records student as the source within transport grace. The result was 2 correct, 1 wrong, 0 blank and 2/3.
+- Closed tab. Two saves were acknowledged and the tab was closed before expiry. The private minute job called the same auto_submit_expired function as production. At 45 seconds past expiry the attempt was still pending finalization. At the next tick, approximately 105 seconds after expiry, one attempt was automatically finalized during the green-to-blue switch. The database recorded auto and submitted_at equal to expires_at. The result was 1 correct, 1 wrong, 1 blank and 1/3.
+- Both windows stayed at 60 seconds. Five answer rows, two submitted attempts, no duplicates and zero unfinished attempts. A fresh browser login confirmed both result summaries without another submit request. Production cron was separately checked read-only and was enabled with successful minute runs.
+
+The private database, files, tunnel, temporary scheduler and services were removed. Public checks found zero matching tests or attempts. The public app stayed green and its health and readiness checks passed.
