@@ -14,9 +14,9 @@ describe("OSPE bulk draft import", () => {
       assert.ok(validateOspeBulkItem({ ...item, ...bad }));
     }
   });
-  it("bounds number and total bytes", () => {
-    assert.equal(ospeBulkBatchError(Array(20).fill(5 * 1024 * 1024)), null);
-    for (const bad of [[], Array(21).fill(1), [0], [101 * 1024 * 1024], [NaN]]) assert.ok(ospeBulkBatchError(bad));
+  it("allows large batches and bounds individual files", () => {
+    assert.equal(ospeBulkBatchError(Array(150).fill(5 * 1024 * 1024)), null);
+    for (const bad of [[], [0], [101 * 1024 * 1024], [NaN]]) assert.ok(ospeBulkBatchError(bad));
   });
   it("only reconciles the same creator, class, subject and draft metadata", () => {
     const expected = { ...item, userId: "u", yearId: "y", subjectId: "s", contentType: "image/webp", byteSize: 42 };

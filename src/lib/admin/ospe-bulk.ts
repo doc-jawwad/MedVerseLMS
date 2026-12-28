@@ -1,6 +1,3 @@
-export const OSPE_BULK_MAX_ITEMS = 20;
-export const OSPE_BULK_MAX_BYTES = 100 * 1024 * 1024;
-
 export function validateOspeBulkItem(item: {
   requestId: string; title: string; answer: string; sortOrder: number;
 }): string | null {
@@ -27,8 +24,8 @@ export function matchesOspeBulkReplay(value: unknown, expected: {
 }
 
 export function ospeBulkBatchError(sizes: readonly number[]): string | null {
-  if (!sizes.length || sizes.length > OSPE_BULK_MAX_ITEMS) return "Select 1–20 images.";
+  if (!sizes.length) return "Select at least one image.";
   if (sizes.some(size => !Number.isSafeInteger(size) || size <= 0)) return "Every image must be nonempty.";
-  if (sizes.reduce((sum, size) => sum + size, 0) > OSPE_BULK_MAX_BYTES) return "Batch must be at most 100 MB.";
+  if (sizes.some(size => size > 10 * 1024 * 1024)) return "Each image must be at most 10 MB.";
   return null;
 }

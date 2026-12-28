@@ -12,9 +12,31 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
 type Row = {
-  requestId: string; file: File; preview: string; title: string; answer: string;
+  requestId: string; filename: string; file?: File; load: () => Promise<File>; title: string; answer: string;
   sortOrder: number; state: "ready" | "uploading" | "saved" | "failed"; error?: string; id?: string; published?: boolean;
 };
+
+const pageSize = 8;
+
+function StationPreview({ load }: Pick<Row, "load">) {
+  const [src, setSrc] = useState("");
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let disposed = false;
+    let url = "";
+    load().then(file => {
+      if (!disposed) {
+        url = URL.createObjectURL(file);
+        setSrc(url);
+      }
+    }).catch(() => { if (!disposed) setFailed(true); });
+    return () => { disposed = true; if (url) URL.revokeObjectURL(url); };
+  }, [load]);
+  if (failed) return <span className="text-destructive">Unreadable image</span>;
+  if (!src) return <span>Loading…</span>;
+  // eslint-disable-next-line @next/next/no-img-element -- local object URL
+  return <img src={src} onError={() => setFailed(true)} alt="" className="h-20 w-28 rounded border object-contain" />;
+}
 
 export function OspeBulkEditor({ yearId, subjects }: {
   yearId: string; subjects: { id: string; name: string }[];
@@ -26,19 +48,49 @@ export function OspeBulkEditor({ yearId, subjects }: {
   const [sheet, setSheet] = useState("");
   const [start, setStart] = useState("0");
   const running = useRef(false);
-  const previews = useRef<string[]>([]);
-  useEffect(() => {
-    const urls = previews.current;
-    return () => urls.forEach(url => URL.revokeObjectURL(url));
-  }, []);
+  const [excel, setExcel] = useState<File>();
+  const [archive, setArchive] = useState<File>();
+  const [source, setSource] = useState("");
+  const [page, setPage] = useState(0);
+  const [reading, setReading] = useState(false);
+  const closeZip = useRef<(() => Promise<unknown>) | null>(null);
+  useEffect(() => () => { void closeZip.current?.(); }, []);
   const locked = rows.some(row => row.state !== "ready");
   const remaining = rows.filter(row => row.state !== "saved");
   const saved = rows.length - remaining.length;
 
-  function clearPreviews() {
-    previews.current.forEach(url => URL.revokeObjectURL(url));
-    previews.current.length = 0;
+  function resetRows() {
+    void closeZip.current?.();
+    closeZip.current = null;
+    setPage(0);
+    setRows([]);
+    setSource("");
+    setSheet("");
+    setError("");
   }
+
+  async function match(excelFile?: File, zipFile?: File) {
+    if (locked || running.current) return;
+    resetRows();
+    setExcel(excelFile);
+    setArchive(zipFile);
+    if (!excelFile || !zipFile) return;
+    running.current = true;
+    setReading(true);
+    try {
+      const { matchOspeArchive } = await import("@/lib/study/ospe-archive");
+      const result = await matchOspeArchive(excelFile, zipFile, Number(start));
+      closeZip.current = result.close;
+      setSource(result.worksheet);
+      setRows(result.rows.map(row => ({ ...row, requestId: crypto.randomUUID(), state: "ready" })));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Check the Excel workbook and ZIP.");
+    } finally {
+      running.current = false;
+      setReading(false);
+    }
+  }
+
   function pick(files: File[]) {
     if (locked || running.current) return;
     const batchError = ospeBulkBatchError(files.map(file => file.size));
@@ -47,11 +99,9 @@ export function OspeBulkEditor({ yearId, subjects }: {
       setError(batchError ?? studyErrorMessage(imageError!));
       return;
     }
-    clearPreviews();
+    resetRows();
     const next = files.map((file, i): Row => {
-      const preview = URL.createObjectURL(file);
-      previews.current.push(preview);
-      return { requestId: crypto.randomUUID(), file, preview,
+      return { requestId: crypto.randomUUID(), file, filename: file.name, load: async () => file,
         title: file.name.replace(/\.[^.]+$/, "").slice(0, 200), answer: "",
         sortOrder: i, state: "ready" };
     });
@@ -64,7 +114,7 @@ export function OspeBulkEditor({ yearId, subjects }: {
   }
 
   function applySheet() {
-    const parsed = parseOspeImport(sheet, rows.map(r => r.file), start);
+    const parsed = parseOspeImport(sheet, rows.flatMap(r => r.file ? [r.file] : []), start);
     const issue = parsed.rows.find(r => r.issue);
     if (issue) {
       setError(`${issue.name} — ${issue.issue}`);
@@ -128,15 +178,17 @@ export function OspeBulkEditor({ yearId, subjects }: {
           fd.set("title", row.title);
           fd.set("answer", row.answer);
           fd.set("sortOrder", String(row.sortOrder));
-          fd.set("image", row.file);
+          fd.set("image", await row.load());
           const result = await createOspeStationDraft(fd);
           if ("error" in result) {
+            setPage(Math.floor(rows.indexOf(row) / pageSize));
             patch(row.requestId, { state: "failed", error: result.error });
             setError("Batch stopped. Retry this same manifest before continuing.");
             break;
           }
           patch(row.requestId, { state: "saved", id: result.id });
         } catch {
+          setPage(Math.floor(rows.indexOf(row) / pageSize));
           patch(row.requestId, { state: "failed", error: "Response not confirmed. Retry this exact row." });
           setError("Batch stopped. Do not reselect files; retry the same manifest.");
           break;
@@ -149,7 +201,7 @@ export function OspeBulkEditor({ yearId, subjects }: {
   }
 
   return <div className="grid gap-4" data-testid="ospe-bulk-editor">
-    <p className="text-sm text-muted-foreground">Choose up to 20 images (100 MiB per batch), paste spreadsheet rows or edit titles and answers, then save as drafts. Review before publishing. Keep this page open until the batch finishes.</p>
+    <p className="text-sm text-muted-foreground">Choose a workbook and an image ZIP. Review the matched stations, save drafts, then publish when ready. Keep this page open while saving or publishing.</p>
     <label className="grid gap-1 text-sm">Block / subject
       <select className="rounded-md border bg-background p-2" value={subjectId}
         disabled={busy || locked} onChange={e => setSubjectId(e.target.value)}>
@@ -157,6 +209,31 @@ export function OspeBulkEditor({ yearId, subjects }: {
         {subjects.map(subject => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
       </select>
     </label>
+    {!locked && <>
+      <div className="grid gap-3 rounded-lg border p-4 text-sm">
+        <h2 className="font-semibold">Excel and ZIP import</h2>
+        <p>Use image filename, station title and answer in columns A–C. Rows set the viewing order. The template uses Your batch when filled, otherwise Sample.</p>
+        <p>Include each image once. Subfolders are fine. Use JPEG, PNG or WebP up to 10 MB each.</p>
+        <label>Starting sort order
+          <Input type="number" min={0} value={start} disabled={busy || reading || !!source}
+            onChange={e => setStart(e.target.value)} />
+        </label>
+        <label>Excel workbook (.xlsx)
+          <Input type="file" accept=".xlsx" disabled={reading || busy || (!!rows.length && !source)}
+            onChange={e => { void match(e.target.files?.[0], archive); e.target.value = ""; }} />
+          {excel?.name}
+        </label>
+        <label>Image archive (.zip)
+          <Input type="file" accept=".zip" disabled={reading || busy || (!!rows.length && !source)}
+            onChange={e => { void match(excel, e.target.files?.[0]); e.target.value = ""; }} />
+          {archive?.name}
+        </label>
+        {reading && <p role="status">Matching filenames…</p>}
+        {source && <p role="status">{source} · {rows.length} stations matched in Excel order</p>}
+      </div>
+    </>}
+    {!excel && !archive && !locked && <details>
+    <summary className="cursor-pointer text-sm font-medium">Or select individual images and paste rows</summary>
     <label className="grid gap-1 text-sm">Station images
       <Input type="file" multiple accept="image/jpeg,image/png,image/webp" disabled={busy || locked}
         onChange={e => { pick(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
@@ -166,25 +243,27 @@ export function OspeBulkEditor({ yearId, subjects }: {
         <Textarea value={sheet} onChange={e => setSheet(e.target.value)} disabled={busy}
           placeholder={"01.jpg\tIdentify the structure\tFemur"} />
       </label>
-      <label>Starting sort order
-        <Input type="number" value={start} onChange={e => setStart(e.target.value)} disabled={busy} />
-      </label>
+
       <Button type="button" variant="outline" disabled={busy || !rows.length || !sheet.trim()} onClick={applySheet}>Apply rows and preview</Button>
     </div>}
+    </details>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     <p role="status" className="text-sm">{saved} of {rows.length} saved · {rows.filter(r => r.published).length} published</p>
-    {rows.map((row, index) => <section key={row.requestId} className="grid gap-2 rounded-lg border p-3" data-testid="ospe-bulk-row">
+    {rows.length > pageSize && <div className="flex items-center gap-3">
+      <Button variant="outline" disabled={!page} onClick={() => setPage(page - 1)}>Previous</Button>
+      <span>Page {page + 1} of {Math.ceil(rows.length / pageSize)}</span>
+      <Button variant="outline" disabled={(page + 1) * pageSize >= rows.length} onClick={() => setPage(page + 1)}>Next</Button>
+    </div>}
+    {rows.slice(page * pageSize, (page + 1) * pageSize).map((row, index) => <section key={row.requestId} className="grid gap-2 rounded-lg border p-3" data-testid="ospe-bulk-row">
       <div className="flex flex-wrap items-center gap-3">
-        {/* Local preview; no object is uploaded until Save. */}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={row.preview} alt="" className="h-20 w-28 rounded border object-contain" />
+        <StationPreview load={row.load} />
         <div className="min-w-0 flex-1">
-          <p className="break-all text-sm">{index + 1}. {row.file.name}</p>
+          <p className="break-all text-sm">{page * pageSize + index + 1}. {row.filename}</p>
           <p className="text-xs text-muted-foreground">{row.state}</p>
           {row.id && <Link className="text-sm underline" href={"/admin/ospe-stations/" + row.id}>Edit saved draft</Link>}
         </div>
         {row.state === "ready" && <Button type="button" variant="outline" disabled={busy || locked}
-          onClick={() => { URL.revokeObjectURL(row.preview); setRows(previous => previous.filter(r => r.requestId !== row.requestId)); }}>Remove</Button>}
+          onClick={() => { if (page && rows.length === page * pageSize + 1) setPage(page - 1); setRows(previous => previous.filter(r => r.requestId !== row.requestId)); }}>Remove</Button>}
       </div>
       <label className="grid gap-1 text-sm">Title
         <Input value={row.title} maxLength={200} disabled={busy || locked}
@@ -201,9 +280,9 @@ export function OspeBulkEditor({ yearId, subjects }: {
         onClick={() => void save()}>{busy ? "Saving…" : locked ? "Retry remaining drafts" : "Save drafts"}</Button>
       {!!saved && !remaining.length && rows.some(row => !row.published) &&
         <Button type="button" disabled={busy} onClick={() => void publish()}>Publish batch</Button>}
-      <Button type="button" variant="outline" disabled={busy || !rows.length} onClick={() => {
+      <Button type="button" variant="outline" disabled={busy || reading || (!rows.length && !excel && !archive)} onClick={() => {
         if (locked && !window.confirm("Clear this manifest? Saved or unconfirmed drafts may already exist. Check the station list before importing the same files again.")) return;
-        clearPreviews(); setSheet(""); setRows([]); setError("");
+        resetRows(); setExcel(undefined); setArchive(undefined);
       }}>Clear batch</Button>
       <Button asChild variant="outline"><Link href={"/admin/ospe-stations?year=" + encodeURIComponent(yearId)}>Station list</Link></Button>
     </div>
